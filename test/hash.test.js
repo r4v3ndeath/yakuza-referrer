@@ -1,17 +1,14 @@
 import crypto from "crypto";
-import { describe, it, before, after, beforeEach } from "node:test";
+import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { decryptUrl } from "../src/helpers/Decryptor.js";
 import { BadPayload, ExpiredUrl, InvalidHash } from "../src/errors/CryptoErrors.js";
 
-// Helper function to encrypt URLs for testing
-function encryptUrl(message, expiresAt) {
+function encryptRaw(payload) {
   const SECRET = process.env.SECRET_REFERRER || "test-secret-key";
   const key = crypto.createHash("sha256").update(SECRET).digest();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-
-  const payload = `${message}|${expiresAt}`;
   const encrypted = Buffer.concat([
     cipher.update(payload, "utf8"),
     cipher.final(),
@@ -24,6 +21,16 @@ function encryptUrl(message, expiresAt) {
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=/g, "");
+}
+function encryptUrl(message, expiresAt, options = {}) {
+  const payload = options.legacy
+    ? `${message}|${expiresAt}`
+    : JSON.stringify({
+        url: message,
+        expiresAt,
+        image: options.image,
+      });
+  return encryptRaw(payload);
 }
 
 describe("decryptUrl", () => {
@@ -44,7 +51,8 @@ describe("decryptUrl", () => {
     const hash = encryptUrl(url, expiresAt);
 
     const result = decryptUrl(hash);
-    assert.strictEqual(result, url);
+    assert.strictEqual(result.url, url);
+    assert.strictEqual(result.permanent, false);
   });
 
   it("should decrypt URLs with special characters", () => {
@@ -53,7 +61,26 @@ describe("decryptUrl", () => {
     const hash = encryptUrl(url, expiresAt);
 
     const result = decryptUrl(hash);
-    assert.strictEqual(result, url);
+    assert.strictEqual(result.url, url);
+  });
+
+  it("should allow permanent URLs without expiration", () => {
+    const url = "https://example.com/permanent";
+    const hash = encryptUrl(url, "permanent");
+
+    const result = decryptUrl(hash);
+    assert.strictEqual(result.url, url);
+    assert.strictEqual(result.permanent, true);
+  });
+
+  it("should return image metadata when attached", () => {
+    const url = "https://example.com/capture";
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+    const image = { data: Buffer.from("preview").toString("base64"), mime: "image/png" };
+    const hash = encryptUrl(url, expiresAt, { image });
+
+    const result = decryptUrl(hash);
+    assert.deepStrictEqual(result.image, image);
   });
 
   it("should throw ExpiredUrl for expired URLs", () => {
@@ -68,6 +95,22 @@ describe("decryptUrl", () => {
     const shortHash = "dGVzdA";
 
     assert.throws(() => decryptUrl(shortHash), BadPayload);
+  });
+
+  it("should support legacy payload format", () => {
+    const url = "https://legacy.com";
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+    const hash = encryptUrl(url, expiresAt, { legacy: true });
+
+    const result = decryptUrl(hash);
+    assert.strictEqual(result.url, url);
+  });
+
+  it("should throw BadPayload for missing url in JSON payload", () => {
+    const payload = JSON.stringify({ foo: "bar", expiresAt: Math.floor(Date.now() / 1000) + 100 });
+    const hash = encryptRaw(payload);
+
+    assert.throws(() => decryptUrl(hash), BadPayload);
   });
 
   it("should throw InvalidHash for tampered data", () => {
@@ -161,7 +204,8 @@ describe("Express Route: GET /url/:target", () => {
 
   const routeHandler = (req, res) => {
     try {
-      const targetUrl = decodeURIComponent(decryptUrl(req.params.target));
+      const payload = decryptUrl(req.params.target);
+      const targetUrl = decodeURIComponent(payload.url);
       try {
         new URL(targetUrl);
       } catch {
@@ -175,6 +219,9 @@ describe("Express Route: GET /url/:target", () => {
         target: targetUrl,
         autoRedirect: true,
         delay: 10,
+        previewImage: payload.image
+          ? `data:${payload.image.mime};base64,${payload.image.data}`
+          : null,
       });
     } catch (error) {
       const errorMsg =
@@ -215,6 +262,31 @@ describe("Express Route: GET /url/:target", () => {
 
     assert.strictEqual(res.rendered.view, "referrer");
     assert.strictEqual(res.rendered.data.target, url);
+    assert.ok(!res.rendered.data.previewImage);
+  });
+
+  it("should render referrer page for permanent hashes", () => {
+    const { req, res } = createMocks();
+    const url = "https://example.com/evergreen";
+    const hash = encryptUrl(url, "permanent");
+
+    req.params.target = hash;
+    routeHandler(req, res);
+
+    assert.strictEqual(res.rendered.view, "referrer");
+    assert.strictEqual(res.rendered.data.target, url);
+  });
+
+  it("should render preview when image is provided", () => {
+    const { req, res } = createMocks();
+    const url = "https://example.com/with-preview";
+    const image = { data: Buffer.from("pixels").toString("base64"), mime: "image/jpeg" };
+    const hash = encryptUrl(url, Math.floor(Date.now() / 1000) + 3600, { image });
+
+    req.params.target = hash;
+    routeHandler(req, res);
+
+    assert.ok(res.rendered.data.previewImage.includes("data:image/jpeg;base64,"));
   });
 
   it("should return 400 for invalid URL format", () => {

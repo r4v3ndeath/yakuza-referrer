@@ -123,6 +123,32 @@ const hash = encryptUrl(targetUrl, expiresAt);
 
 console.log(`Encrypted URL: https://yourdomain.com/url/${hash}`);
 ```
+### Generating Customized Hashes
+
+Simplify hash creation and attach previews with the bundled CLI:
+
+```bash
+# Default (expires in 1 hour)
+npm run hash -- "https://example.com/product"
+
+# Permanent hash
+npm run hash -- "https://example.com/product" --no-expiration
+
+# Custom expiration with preview
+npm run hash -- "https://example.com/product" --expires-in 86400 --image-file ./screenshot.png
+```
+
+Available flags:
+
+- --expires-in <seconds>: TTL relative to now.
+- --expires-at <unix>: Absolute UNIX timestamp.
+- --no-expiration / --permanent: Never expire.
+- --image-file <path>: Embed an image file (encoded as base64 inside the hash).
+- --image-base64 <string>: Provide a raw base64 string or full `data:image/...;base64,...` URL (MIME auto-detected).
+- --image-mime <mime>: Override MIME detection (defaults to auto or `image/png`).
+
+When a preview is attached, the referrer page renders it centered without storing files on disk the encrypted payload only contains base64 strings.
+
 
 ## 🔒 Security Features
 

@@ -9,6 +9,12 @@
         <strong>Target:</strong> <span class="url">{{target}}</span>
     </p>
 
+    {{#if previewImage}}
+    <div class="referrer-preview">
+        <img src="{{previewImage}}" alt="User provided preview" loading="lazy" decoding="async">
+    </div>
+    {{/if}}
+
     <p class="disclaimer">
         Referrer Yakuza does not control, store, or monitor the content of external
         websites and is not responsible for their content or privacy practices.

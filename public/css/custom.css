@@ -234,6 +234,25 @@ h6 {
     margin-bottom: 15px;
     color: #18ee18;
 }
+.referrer-preview {
+    margin: 30px auto;
+    max-width: 720px;
+    border: 1px solid #18ee18;
+    padding: 15px;
+    border-radius: 6px;
+    background-color: rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.referrer-preview img {
+    max-width: 100%;
+    height: auto;
+    display: block;
+    border-radius: 4px;
+    box-shadow: 0 0 12px rgba(0, 255, 0, 0.25);
+}
 
 .section p.updated {
     font-size: 13px;

@@ -47,7 +47,8 @@ app.get("/", (req, res) => {
 
 app.get("/url/:target", (req, res) => {
   try {
-    const targetUrl = decryptUrl(req.params.target);
+    const payload = decryptUrl(req.params.target);
+    const targetUrl = payload.url;
 
     try {
       new URL(targetUrl);
@@ -63,6 +64,9 @@ app.get("/url/:target", (req, res) => {
       target: decodeURIComponent(targetUrl),
       autoRedirect: true,
       delay: 10,
+      previewImage: payload.image
+        ? `data:${payload.image.mime};base64,${payload.image.data}`
+        : null,
     });
   } catch (error) {
     // error messages in production

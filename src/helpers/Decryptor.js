@@ -9,6 +9,30 @@ function b64urlDecode(input) {
   return Buffer.from(b64, "base64");
 }
 
+function parsePayload(rawPayload) {
+  try {
+    const parsed = JSON.parse(rawPayload);
+    if (typeof parsed !== "object" || parsed === null) {
+      throw new Error("not an object");
+    }
+    if (typeof parsed.url !== "string") {
+      throw new BadPayload("INVALID HASH URL!");
+    }
+    return parsed;
+  } catch (err) {
+    if (err instanceof BadPayload) {
+      throw err;
+    }
+    // fallback to legacy `url|expires`
+    const sep = rawPayload.lastIndexOf("|");
+    if (sep === -1) throw new BadPayload("INVALID HASH URL!");
+    return {
+      url: rawPayload.slice(0, sep),
+      expiresAt: rawPayload.slice(sep + 1),
+    };
+  }
+}
+
 export function decryptUrl(hash) {
   try {
     const raw = b64urlDecode(hash);
@@ -34,17 +58,50 @@ export function decryptUrl(hash) {
     decipher.setAuthTag(authTag);
 
     const decrypted = decipher.update(ciphertext, undefined, "utf8") + decipher.final("utf8");
-    const sep = decrypted.lastIndexOf("|");
-    if (sep === -1) throw new BadPayload("INVALID HASH URL!");
+    const payload = parsePayload(decrypted);
 
-    const message = decrypted.slice(0, sep);
-    const expiresAt = Number(decrypted.slice(sep + 1));
+    const expiresRaw =
+      payload.expiresAt ?? payload.expires ?? payload.expire ?? payload.expiration;
+    const isPermanent = expiresRaw === "permanent" || payload.permanent === true;
 
-    if (Date.now() / 1000 > expiresAt) {
-      throw new ExpiredUrl("INVALID HASH URL!");
+    if (!isPermanent) {
+      const expiresAt = Number(expiresRaw);
+      if (!Number.isFinite(expiresAt)) {
+        throw new BadPayload("INVALID HASH URL!");
+      }
+      if (Date.now() / 1000 > expiresAt) {
+        throw new ExpiredUrl("INVALID HASH URL!");
+      }
     }
 
-    return message;
+    const sanitized = {
+      url: payload.url,
+      permanent: isPermanent,
+      expiresAt: isPermanent ? null : Number(expiresRaw),
+      image: undefined,
+    };
+
+    if (payload.image) {
+      if (typeof payload.image === "string") {
+        sanitized.image = {
+          data: payload.image,
+          mime: "image/png",
+        };
+      } else if (
+        typeof payload.image === "object" &&
+        typeof payload.image.data === "string"
+      ) {
+        sanitized.image = {
+          data: payload.image.data,
+          mime:
+            typeof payload.image.mime === "string" && payload.image.mime.length > 0
+              ? payload.image.mime
+              : "image/png",
+        };
+      }
+    }
+
+    return sanitized;
   } catch (err) {
     const msg = String(err?.message || "");
     if (
